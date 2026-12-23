@@ -8,8 +8,10 @@ import {
   IDataCondition
 } from '@lark-base-open/js-sdk';
 import {
+  DatePresetType,
   DEFAULT_KPI_CONFIG,
   FormulaKpiConfig,
+  isDateOperator,
   MetricFilterRule,
   MetricVariable,
   SimpleFieldMeta,
@@ -174,14 +176,11 @@ function extractCellNumber(val: unknown): number | null {
     return val.includes('%') ? n / 100 : n;
   }
   if (Array.isArray(val)) {
-    // 飞书公式/查找引用常返回 [{ type: 'text', text: '123' }] 或 [123, 456]
     if (val.length === 0) return null;
     if (val.length === 1) return extractCellNumber(val[0]);
-    // 多个文本片段拼合尝试解析
     const joined = extractCellTexts(val).join('');
     const parsed = extractCellNumber(joined);
     if (parsed !== null) return parsed;
-    // 否则取第一个可解析数字
     for (const item of val) {
       const n = extractCellNumber(item);
       if (n !== null) return n;
@@ -194,6 +193,188 @@ function extractCellNumber(val: unknown): number | null {
     if (obj.text !== undefined) return extractCellNumber(obj.text);
   }
   return null;
+}
+
+/** 将飞书单元格值解析为本地日历时间戳（毫秒） */
+function extractCellTimestamp(val: unknown): number | null {
+  if (val === null || val === undefined) return null;
+  if (typeof val === 'number' && Number.isFinite(val)) {
+    // 10 位秒级时间戳 -> 毫秒；13 位毫秒级直接返回
+    if (val > 1e11) return val;
+    if (val > 1e8) return val * 1000;
+    return null;
+  }
+  if (typeof val === 'string') {
+    const s = val.trim();
+    if (!s) return null;
+    if (/^\d{10,13}$/.test(s)) {
+      const n = Number(s);
+      return s.length === 10 ? n * 1000 : n;
+    }
+    const normalized = s.replace(/\./g, '-').replace(/\//g, '-');
+    // 优先按本地日期解析 YYYY-MM-DD（避免 UTC 偏移导致差一天）
+    const ymd = normalized.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+    if (ymd) {
+      const d = new Date(Number(ymd[1]), Number(ymd[2]) - 1, Number(ymd[3]));
+      return Number.isNaN(d.getTime()) ? null : d.getTime();
+    }
+    const parsed = Date.parse(normalized);
+    return Number.isNaN(parsed) ? null : parsed;
+  }
+  if (Array.isArray(val)) {
+    for (const item of val) {
+      const ts = extractCellTimestamp(item);
+      if (ts !== null) return ts;
+    }
+    return null;
+  }
+  if (typeof val === 'object') {
+    const obj = val as Record<string, unknown>;
+    if (obj.value !== undefined) return extractCellTimestamp(obj.value);
+    if (obj.text !== undefined) return extractCellTimestamp(obj.text);
+  }
+  return null;
+}
+
+function startOfDayMs(d: Date): number {
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, 0, 0, 0).getTime();
+}
+
+function endOfDayMs(d: Date): number {
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59, 999).getTime();
+}
+
+function parseYmdLocal(ymdStr: string): Date | null {
+  const s = (ymdStr || '').trim().replace(/\//g, '-');
+  const m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (!m) return null;
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+/**
+ * 解析动态日期预设或具体日期，返回 [rangeStartMs, rangeEndMs]
+ */
+function resolveDateRange(
+  preset: DatePresetType | undefined,
+  exactValue: string
+): [number, number] | null {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = now.getMonth();
+  const day = now.getDate();
+
+  const p = preset || 'exact';
+  if (p === 'exact') {
+    const d = parseYmdLocal(exactValue);
+    if (!d) return null;
+    return [startOfDayMs(d), endOfDayMs(d)];
+  }
+
+  switch (p) {
+    case 'today':
+      return [startOfDayMs(now), endOfDayMs(now)];
+    case 'tomorrow': {
+      const d = new Date(y, m, day + 1);
+      return [startOfDayMs(d), endOfDayMs(d)];
+    }
+    case 'yesterday': {
+      const d = new Date(y, m, day - 1);
+      return [startOfDayMs(d), endOfDayMs(d)];
+    }
+    case 'thisWeek': {
+      // 周一为每周第一天（符合中国/飞书默认习惯）
+      const wd = (now.getDay() + 6) % 7;
+      const mon = new Date(y, m, day - wd);
+      const sun = new Date(y, m, day - wd + 6);
+      return [startOfDayMs(mon), endOfDayMs(sun)];
+    }
+    case 'lastWeek': {
+      const wd = (now.getDay() + 6) % 7;
+      const mon = new Date(y, m, day - wd - 7);
+      const sun = new Date(y, m, day - wd - 1);
+      return [startOfDayMs(mon), endOfDayMs(sun)];
+    }
+    case 'thisMonth': {
+      const first = new Date(y, m, 1);
+      const last = new Date(y, m + 1, 0);
+      return [startOfDayMs(first), endOfDayMs(last)];
+    }
+    case 'lastMonth': {
+      const first = new Date(y, m - 1, 1);
+      const last = new Date(y, m, 0);
+      return [startOfDayMs(first), endOfDayMs(last)];
+    }
+    case 'past7Days': {
+      const start = new Date(y, m, day - 6);
+      return [startOfDayMs(start), endOfDayMs(now)];
+    }
+    case 'next7Days': {
+      const end = new Date(y, m, day + 6);
+      return [startOfDayMs(now), endOfDayMs(end)];
+    }
+    case 'past30Days': {
+      const start = new Date(y, m, day - 29);
+      return [startOfDayMs(start), endOfDayMs(now)];
+    }
+    case 'next30Days': {
+      const end = new Date(y, m, day + 29);
+      return [startOfDayMs(now), endOfDayMs(end)];
+    }
+    case 'thisQuarter': {
+      const qStartMonth = Math.floor(m / 3) * 3;
+      const first = new Date(y, qStartMonth, 1);
+      const last = new Date(y, qStartMonth + 3, 0);
+      return [startOfDayMs(first), endOfDayMs(last)];
+    }
+    case 'thisYear': {
+      const first = new Date(y, 0, 1);
+      const last = new Date(y, 11, 31);
+      return [startOfDayMs(first), endOfDayMs(last)];
+    }
+    case 'lastYear': {
+      const first = new Date(y - 1, 0, 1);
+      const last = new Date(y - 1, 11, 31);
+      return [startOfDayMs(first), endOfDayMs(last)];
+    }
+    default:
+      return null;
+  }
+}
+
+function matchDateRule(raw: unknown, rule: MetricFilterRule): boolean {
+  const cellTs = extractCellTimestamp(raw);
+  if (cellTs === null) return false;
+
+  if (rule.operator === 'dateBetween') {
+    const startD = parseYmdLocal(rule.value);
+    const endD = parseYmdLocal(rule.value2 || '');
+    if (!startD && !endD) return true;
+    if (startD && cellTs < startOfDayMs(startD)) return false;
+    if (endD && cellTs > endOfDayMs(endD)) return false;
+    return true;
+  }
+
+  const range = resolveDateRange(rule.datePreset, rule.value);
+  if (!range) return true; // 未填完日期时暂不过滤，避免误清空
+  const [startMs, endMs] = range;
+
+  switch (rule.operator) {
+    case 'dateIs':
+      return cellTs >= startMs && cellTs <= endMs;
+    case 'dateIsNot':
+      return cellTs < startMs || cellTs > endMs;
+    case 'dateBefore':
+      return cellTs < startMs;
+    case 'dateOnOrBefore':
+      return cellTs <= endMs;
+    case 'dateAfter':
+      return cellTs > endMs;
+    case 'dateOnOrAfter':
+      return cellTs >= startMs;
+    default:
+      return true;
+  }
 }
 
 function isCellEmpty(val: unknown): boolean {
@@ -223,6 +404,10 @@ function matchFilterRule(record: IRecord, rule: MetricFilterRule): boolean {
 
   if (rule.operator === 'isEmpty') return isCellEmpty(raw);
   if (rule.operator === 'isNotEmpty') return !isCellEmpty(raw);
+
+  if (isDateOperator(rule.operator)) {
+    return matchDateRule(raw, rule);
+  }
 
   const target = (rule.value ?? '').trim();
   const texts = extractCellTexts(raw);
@@ -335,7 +520,7 @@ function aggregateRecords(records: IRecord[], variable: MetricVariable): number 
 }
 
 /**
- * 批量计算所有变量（同表自动复用缓存，支持跨任意多张数据表 + 视图范围 + 多条件筛选）
+ * 批量计算所有变量（同表自动复用缓存，支持跨任意多张数据表 + 视图范围 + 多条件/日期筛选）
  */
 export async function computeAllVariables(
   base: IBase,
@@ -476,7 +661,7 @@ export function parseKpiConfig(rawConfig: IConfig | null | undefined): FormulaKp
 }
 
 /**
- * 保存配置到飞书 Dashboard（采用已验证的扁平字符串 customConfig + 有效 dataConditions，确保弹窗正常关闭且表变更自动触发刷新）
+ * 保存配置到飞书 Dashboard
  */
 export async function saveKpiConfigToDashboard(config: FormulaKpiConfig): Promise<void> {
   const base = await resolveBase(config.baseToken);
@@ -504,7 +689,6 @@ export async function saveKpiConfigToDashboard(config: FormulaKpiConfig): Promis
     dataConditions.push(cond);
   }
 
-  // 若用户尚未选表，仍保证数组结构安全
   const payload: IConfig = {
     dataConditions,
     customConfig: {

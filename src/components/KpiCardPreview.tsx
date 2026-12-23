@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Spin, Tag, Tooltip } from '@douyinfe/semi-ui';
 import { FormulaKpiConfig, VariableComputeResult } from '../types/kpi';
 import {
@@ -26,6 +26,22 @@ export const KpiCardPreview: React.FC<KpiCardPreviewProps> = ({
   chartBgColor,
   isDark
 }) => {
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const [boxSize, setBoxSize] = useState<{ w: number; h: number }>({ w: 300, h: 160 });
+
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver((entries) => {
+      const rect = entries[0]?.contentRect;
+      if (rect && rect.width > 0 && rect.height > 0) {
+        setBoxSize({ w: rect.width, h: rect.height });
+      }
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
   const formatted = formatKpiValue(
     formulaResult.ok ? formulaResult.value : null,
     config,
@@ -63,28 +79,55 @@ export const KpiCardPreview: React.FC<KpiCardPreviewProps> = ({
     }
   }
 
-  const sizeClass =
-    config.valueSize === 'md'
-      ? 'kpi-val-md'
-      : config.valueSize === 'lg'
-        ? 'kpi-val-lg'
-        : config.valueSize === 'xl'
-          ? 'kpi-val-xl'
-          : 'kpi-val-auto';
+  const hasUnconfigured = config.variables.every((v) => !v.tableId);
+  const showHeader = Boolean(config.showTitle && (config.title || config.subtitle));
+  const showBreakdownRow = Boolean(
+    config.showBreakdown && variableResults.length > 0 && !hasUnconfigured
+  );
+  const isPureNumber = !showHeader && !showBreakdownRow;
+
+  // 根据容器宽高和字符长度动态计算最饱满的原生指标卡字号（对标飞书原生指标卡视觉冲击力）
+  const computeAutoFontSize = (): number => {
+    const availW = Math.max(120, boxSize.w - (isPureNumber ? 24 : 36));
+    const reservedH = (showHeader ? (config.subtitle ? 48 : 30) : 0) + (showBreakdownRow ? 34 : 0);
+    const availH = Math.max(48, boxSize.h - (isPureNumber ? 16 : 32) - reservedH);
+    const charCount = Math.max(3, formatted.fullText.length);
+    const byWidth = (availW / (charCount * 0.62));
+    const byHeight = availH * 0.78;
+    return Math.round(Math.max(34, Math.min(96, byWidth, byHeight)));
+  };
+
+  const fixedFontMap: Record<string, number> = {
+    md: 42,
+    lg: 56,
+    xl: 72,
+    xxl: 88
+  };
+
+  const resolvedFontSize =
+    config.valueSize === 'auto'
+      ? computeAutoFontSize()
+      : fixedFontMap[config.valueSize] || 56;
 
   const alignClass = config.align === 'center' ? 'kpi-align-center' : 'kpi-align-left';
 
-  const hasUnconfigured = config.variables.every((v) => !v.tableId);
-
   return (
     <div
-      className={`kpi-stage ${alignClass}`}
+      ref={stageRef}
+      className={`kpi-stage ${alignClass} ${isPureNumber ? 'kpi-pure-mode' : ''}`}
       style={chartBgColor ? { backgroundColor: chartBgColor } : undefined}
     >
       <div className="kpi-card-inner">
-        {config.showTitle && (config.title || config.subtitle) && (
+        {showHeader && (
           <div className="kpi-header">
-            {config.title && <div className="kpi-title">{config.title}</div>}
+            {config.title && (
+              <div
+                className="kpi-title"
+                style={config.titleColor ? { color: config.titleColor } : undefined}
+              >
+                {config.title}
+              </div>
+            )}
             {config.subtitle && <div className="kpi-subtitle">{config.subtitle}</div>}
           </div>
         )}
@@ -112,8 +155,8 @@ export const KpiCardPreview: React.FC<KpiCardPreviewProps> = ({
             </div>
           ) : (
             <div
-              className={`kpi-value-row ${sizeClass}`}
-              style={{ color: resolvedColor }}
+              className="kpi-value-row"
+              style={{ color: resolvedColor, fontSize: `${resolvedFontSize}px` }}
               title={formatted.fullText}
             >
               {formatted.prefix && <span className="kpi-affix kpi-prefix">{formatted.prefix}</span>}
@@ -123,7 +166,7 @@ export const KpiCardPreview: React.FC<KpiCardPreviewProps> = ({
           )}
         </div>
 
-        {config.showBreakdown && variableResults.length > 0 && !hasUnconfigured && (
+        {showBreakdownRow && (
           <div className="kpi-breakdown">
             {variableResults.map((vr) => (
               <Tooltip

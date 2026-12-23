@@ -31,17 +31,26 @@ body,
   justify-content: stretch;
 }
 
-/* ===== 指标卡主体（飞书原生风格） ===== */
+/* ===== 指标卡主体（对标飞书原生大字指标卡） ===== */
 .kpi-stage {
   flex: 1;
   width: 100%;
   height: 100%;
-  padding: 16px 20px;
+  padding: 12px 18px;
   display: flex;
   flex-direction: column;
   justify-content: center;
   background-color: var(--semi-color-bg-0, #ffffff);
   transition: background-color 0.2s ease;
+}
+
+/* 隐藏标题与明细时完全零多余占位 */
+.kpi-stage.kpi-pure-mode {
+  padding: 4px 12px;
+}
+
+.kpi-pure-mode .kpi-card-inner {
+  gap: 0;
 }
 
 .kpi-align-left .kpi-card-inner {
@@ -58,7 +67,7 @@ body,
   width: 100%;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
 }
 
 .kpi-header {
@@ -69,9 +78,9 @@ body,
 }
 
 .kpi-title {
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 500;
-  line-height: 20px;
+  line-height: 22px;
   color: var(--semi-color-text-1, #646a73);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -90,7 +99,6 @@ body,
 .kpi-body {
   display: flex;
   align-items: center;
-  min-height: 48px;
   max-width: 100%;
 }
 
@@ -98,8 +106,8 @@ body,
   display: inline-flex;
   align-items: baseline;
   font-weight: 700;
-  letter-spacing: -0.02em;
-  line-height: 1.15;
+  letter-spacing: -0.025em;
+  line-height: 1.08;
   font-variant-numeric: tabular-nums;
   max-width: 100%;
   overflow: hidden;
@@ -107,38 +115,22 @@ body,
   white-space: nowrap;
 }
 
-.kpi-val-auto {
-  font-size: clamp(28px, 6.5vw, 52px);
-}
-
-.kpi-val-md {
-  font-size: 32px;
-}
-
-.kpi-val-lg {
-  font-size: 44px;
-}
-
-.kpi-val-xl {
-  font-size: 56px;
-}
-
 .kpi-affix {
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .kpi-prefix {
-  font-size: 0.56em;
+  font-size: 0.58em;
   margin-right: 3px;
 }
 
 .kpi-suffix {
-  font-size: 0.48em;
-  margin-left: 4px;
+  font-size: 0.52em;
+  margin-left: 3px;
 }
 
 .kpi-loading {
-  padding: 10px 0;
+  padding: 8px 0;
 }
 
 .kpi-placeholder,
@@ -149,8 +141,8 @@ body,
 }
 
 .kpi-placeholder-num {
-  font-size: 36px;
-  font-weight: 600;
+  font-size: 44px;
+  font-weight: 700;
   color: var(--semi-color-text-3, #bbbfc4);
 }
 
@@ -195,9 +187,9 @@ body,
   font-variant-numeric: tabular-nums;
 }
 
-/* ===== 右侧配置栏（飞书仪表盘标准 360px） ===== */
+/* ===== 右侧配置栏（1:1 复刻飞书原生进度图/指标卡配置面板） ===== */
 .config-sidebar {
-  width: 360px;
+  width: 340px;
   flex-shrink: 0;
   height: 100%;
   display: flex;
@@ -207,17 +199,16 @@ body,
 }
 
 .config-sidebar-header {
-  height: 48px;
-  padding: 0 16px;
+  height: 50px;
+  padding: 0 20px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  border-bottom: 1px solid var(--semi-color-border, #dee0e3);
   flex-shrink: 0;
 }
 
 .config-sidebar-title {
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 600;
   color: var(--semi-color-text-0, #1f2329);
 }
@@ -226,150 +217,224 @@ body,
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 0 16px 16px;
+  padding: 0 20px 20px;
 }
 
 .config-sidebar-footer {
-  padding: 12px 16px;
-  border-top: 1px solid var(--semi-color-border, #dee0e3);
+  padding: 12px 20px;
+  border-top: 1px solid var(--semi-color-border, #eff0f1);
   flex-shrink: 0;
   background-color: var(--semi-color-bg-0, #ffffff);
 }
 
-.config-tabs .semi-tabs-bar {
-  margin-bottom: 12px;
+.feishu-config-tabs .semi-tabs-bar {
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--semi-color-border, #eff0f1);
 }
 
-.config-section {
+.feishu-config-stack {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
 }
 
-.form-item {
+.feishu-field-group {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 
-.form-label {
-  font-size: 13px;
+.feishu-label {
+  font-size: 14px;
   font-weight: 500;
   color: var(--semi-color-text-0, #1f2329);
 }
 
-.mini-label {
+.feishu-sub-label {
   font-size: 12px;
   color: var(--semi-color-text-2, #646a73);
   margin-bottom: 4px;
 }
 
-.switch-row {
-  flex-direction: row;
-  align-items: center;
-  justify-content: space-between;
+.feishu-divider {
+  height: 1px;
+  background-color: var(--semi-color-border, #eff0f1);
+  margin: 2px 0;
 }
 
-.section-row-between {
+.feishu-checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-top: 2px;
+}
+
+.feishu-row-between,
+.feishu-switch-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
 }
 
-.var-list {
+/* 飞书原生圆角浅蓝分段选择器（参考图3） */
+.feishu-segmented {
+  display: flex;
+  align-items: center;
+  padding: 3px;
+  border-radius: 8px;
+  border: 1px solid var(--semi-color-border, #dee0e3);
+  background-color: var(--semi-color-bg-0, #ffffff);
+  gap: 2px;
+}
+
+.feishu-seg-btn {
+  flex: 1;
+  border: none;
+  background: transparent;
+  color: var(--semi-color-text-1, #646a73);
+  font-size: 13px;
+  height: 28px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  padding: 0 4px;
+  white-space: nowrap;
+}
+
+.feishu-seg-btn:hover {
+  color: var(--semi-color-text-0, #1f2329);
+}
+
+.feishu-seg-btn.active {
+  background-color: rgba(51, 112, 255, 0.12);
+  color: #3370ff;
+  font-weight: 500;
+}
+
+/* 飞书原生浅灰变量卡片（参考图3「当前值」浅灰容器） */
+.feishu-var-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.feishu-var-box {
+  background-color: var(--semi-color-fill-0, #f5f6f7);
+  border-radius: 10px;
+  padding: 12px;
   display: flex;
   flex-direction: column;
   gap: 10px;
 }
 
-.var-card {
-  border: 1px solid var(--semi-color-border, #dee0e3);
-  border-radius: 8px;
-  padding: 10px;
-  background-color: var(--semi-color-bg-1, #f8f9fa);
-}
-
-.var-card-head {
+.feishu-var-box-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-bottom: 8px;
 }
 
-.var-card-head-left {
+.feishu-var-title-group {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
 }
 
-.var-card-head-right {
+.feishu-var-badge {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background-color: #3370ff;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.feishu-var-name-input {
+  max-width: 130px;
+}
+
+.feishu-var-actions {
   display: flex;
   align-items: center;
   gap: 4px;
 }
 
-.var-preview-val {
+.feishu-var-val {
   font-size: 12px;
   font-weight: 600;
-  color: var(--semi-color-primary, #3370ff);
+  color: #3370ff;
   font-variant-numeric: tabular-nums;
 }
 
-.var-grid-2 {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
+.feishu-sub-field {
+  display: flex;
+  flex-direction: column;
+}
+
+.feishu-scope-row {
+  display: flex;
+  align-items: center;
   gap: 8px;
 }
 
-.filter-block {
-  margin-top: 8px;
-  padding-top: 8px;
-  border-top: 1px dashed var(--semi-color-border, #dee0e3);
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.filter-block-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.filter-block-actions {
-  display: flex;
+.feishu-filter-trigger {
+  display: inline-flex;
   align-items: center;
   gap: 4px;
-}
-
-.filter-rule-row {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-/* 公式编辑区 */
-.formula-editor-box {
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 6px;
   border: 1px solid var(--semi-color-border, #dee0e3);
-  border-radius: 8px;
-  padding: 10px;
-  background-color: var(--semi-color-bg-1, #f8f9fa);
+  background-color: var(--semi-color-bg-0, #ffffff);
+  color: var(--semi-color-text-1, #646a73);
+  font-size: 13px;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: all 0.15s ease;
+}
+
+.feishu-filter-trigger:hover:not(:disabled) {
+  border-color: #3370ff;
+  color: #3370ff;
+}
+
+.feishu-filter-trigger.has-filter {
+  color: #3370ff;
+  border-color: rgba(51, 112, 255, 0.45);
+  background-color: rgba(51, 112, 255, 0.06);
+  font-weight: 500;
+}
+
+.feishu-filter-trigger:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.feishu-metric-row {
   display: flex;
-  flex-direction: column;
+  align-items: center;
   gap: 8px;
 }
 
+/* 公式胶囊与预设 */
 .formula-pills {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px;
+  gap: 6px;
 }
 
 .formula-pill {
   border: 1px solid var(--semi-color-border, #dee0e3);
-  border-radius: 5px;
-  padding: 2px 9px;
+  border-radius: 6px;
+  padding: 3px 10px;
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
@@ -379,8 +444,8 @@ body,
 }
 
 .formula-pill:hover {
-  border-color: var(--semi-color-primary, #3370ff);
-  color: var(--semi-color-primary, #3370ff);
+  border-color: #3370ff;
+  color: #3370ff;
 }
 
 .var-pill {
@@ -392,17 +457,16 @@ body,
 .formula-presets {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 5px;
+  gap: 6px;
 }
 
 .preset-chip {
   border: none;
   background: var(--semi-color-fill-0, rgba(31, 35, 41, 0.06));
   color: var(--semi-color-text-1, #646a73);
-  border-radius: 4px;
-  padding: 2px 7px;
-  font-size: 11px;
+  border-radius: 5px;
+  padding: 3px 8px;
+  font-size: 12px;
   cursor: pointer;
 }
 
@@ -416,11 +480,18 @@ body,
   color: var(--semi-color-danger, #f54a45);
 }
 
+.var-grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
 /* 颜色选择 */
 .color-swatch-row {
   display: flex;
   align-items: center;
   gap: 10px;
+  flex-wrap: wrap;
 }
 
 .color-swatch {
@@ -443,4 +514,63 @@ body,
 
 body[theme-mode='dark'] .color-swatch.active {
   box-shadow: 0 0 0 2px #1f1f1f, 0 0 0 4px #3370ff;
+}
+
+/* ===== 筛选弹窗样式（参考图2） ===== */
+.filter-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 4px 0;
+}
+
+.filter-logic-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--semi-color-text-1, #646a73);
+}
+
+.filter-empty-state {
+  padding: 20px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--semi-color-text-2, #8f959e);
+  background-color: var(--semi-color-fill-0, #f5f6f7);
+  border-radius: 8px;
+}
+
+.filter-modal-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.filter-modal-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.filter-value-cell {
+  flex: 1;
+  min-width: 0;
+}
+
+.date-between-group,
+.date-single-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.date-sep {
+  font-size: 12px;
+  color: var(--semi-color-text-2, #8f959e);
+  flex-shrink: 0;
+}
+
+.filter-modal-add {
+  margin-top: 2px;
 }

@@ -17,7 +17,31 @@ export type FilterOperatorType =
   | 'lt'
   | 'lte'
   | 'isEmpty'
-  | 'isNotEmpty';
+  | 'isNotEmpty'
+  | 'dateIs'
+  | 'dateIsNot'
+  | 'dateBefore'
+  | 'dateOnOrBefore'
+  | 'dateAfter'
+  | 'dateOnOrAfter'
+  | 'dateBetween';
+
+export type DatePresetType =
+  | 'exact'
+  | 'today'
+  | 'tomorrow'
+  | 'yesterday'
+  | 'thisWeek'
+  | 'lastWeek'
+  | 'thisMonth'
+  | 'lastMonth'
+  | 'past7Days'
+  | 'next7Days'
+  | 'past30Days'
+  | 'next30Days'
+  | 'thisQuarter'
+  | 'thisYear'
+  | 'lastYear';
 
 export type FilterLogic = 'and' | 'or';
 
@@ -25,7 +49,12 @@ export interface MetricFilterRule {
   id: string;
   fieldId: string;
   operator: FilterOperatorType;
+  /** 文本/数值，或日期起值 (YYYY-MM-DD) */
   value: string;
+  /** 日期“介于”结束值 (YYYY-MM-DD) */
+  value2?: string;
+  /** 日期快捷选项（默认 exact 具体日期） */
+  datePreset?: DatePresetType;
 }
 
 export interface MetricVariable {
@@ -61,7 +90,7 @@ export type NumberFormatMode =
 export type ZeroDivBehavior = 'dash' | 'zero' | 'custom';
 
 export type CardAlign = 'left' | 'center';
-export type CardValueSize = 'auto' | 'md' | 'lg' | 'xl';
+export type CardValueSize = 'auto' | 'md' | 'lg' | 'xl' | 'xxl';
 
 export interface ThresholdColorRule {
   enabled: boolean;
@@ -77,6 +106,7 @@ export interface FormulaKpiConfig {
   title: string;
   subtitle: string;
   showTitle: boolean;
+  titleColor?: string;
   /** 指标变量列表（可跨不同数据表） */
   variables: MetricVariable[];
   /** 计算公式，如 "A / B" 或 "(A - B) / B" */
@@ -135,11 +165,29 @@ export interface VariableComputeResult {
   error?: string;
 }
 
+/** 飞书日期类型字段判断（5=日期, 1001=创建时间, 1002=最后更新时间） */
+export function isDateFieldType(fieldType?: number): boolean {
+  return fieldType === 5 || fieldType === 1001 || fieldType === 1002;
+}
+
+export function isDateOperator(op: FilterOperatorType): boolean {
+  return (
+    op === 'dateIs' ||
+    op === 'dateIsNot' ||
+    op === 'dateBefore' ||
+    op === 'dateOnOrBefore' ||
+    op === 'dateAfter' ||
+    op === 'dateOnOrAfter' ||
+    op === 'dateBetween'
+  );
+}
+
 export const DEFAULT_KPI_CONFIG: FormulaKpiConfig = {
   baseToken: '',
   title: '跨表公式指标',
   subtitle: '',
   showTitle: true,
+  titleColor: '#646a73',
   variables: [
     {
       key: 'A',
@@ -173,7 +221,7 @@ export const DEFAULT_KPI_CONFIG: FormulaKpiConfig = {
   align: 'left',
   valueSize: 'auto',
   valueColor: '#1f2329',
-  showBreakdown: true,
+  showBreakdown: false,
   thresholdColor: {
     enabled: false,
     highThreshold: '',

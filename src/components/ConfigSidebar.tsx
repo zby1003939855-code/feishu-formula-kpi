@@ -1,24 +1,24 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Button,
+  Checkbox,
   Input,
-  Radio,
-  RadioGroup,
   Select,
   Switch,
   TabPane,
-  Tabs,
-  Tag
+  Tabs
 } from '@douyinfe/semi-ui';
 import {
   IconDelete,
+  IconFilter,
+  IconGridView,
   IconPlus
 } from '@douyinfe/semi-icons';
 import {
   AggregationType,
-  FilterOperatorType,
+  CardAlign,
+  CardValueSize,
   FormulaKpiConfig,
-  MetricFilterRule,
   MetricVariable,
   NumberFormatMode,
   SimpleFieldMeta,
@@ -28,6 +28,7 @@ import {
 } from '../types/kpi';
 import { BaseOption } from '../utils/bitableData';
 import { FormulaEvalResult, formatCompactNumber } from '../utils/formulaEngine';
+import { FilterModal } from './FilterModal';
 
 interface TableSchemaCache {
   fields: SimpleFieldMeta[];
@@ -49,26 +50,13 @@ interface ConfigSidebarProps {
 }
 
 const AGG_OPTIONS: Array<{ value: AggregationType; label: string }> = [
-  { value: 'SUM', label: '求和 (SUM)' },
-  { value: 'AVG', label: '平均值 (AVG)' },
-  { value: 'COUNT', label: '记录条数 (COUNT)' },
-  { value: 'COUNTA', label: '非空计数 (COUNTA)' },
-  { value: 'COUNT_DISTINCT', label: '去重计数 (DISTINCT)' },
-  { value: 'MAX', label: '最大值 (MAX)' },
-  { value: 'MIN', label: '最小值 (MIN)' }
-];
-
-const OPERATOR_OPTIONS: Array<{ value: FilterOperatorType; label: string }> = [
-  { value: 'is', label: '等于' },
-  { value: 'isNot', label: '不等于' },
-  { value: 'contains', label: '包含' },
-  { value: 'doesNotContain', label: '不包含' },
-  { value: 'gt', label: '大于' },
-  { value: 'gte', label: '大于等于' },
-  { value: 'lt', label: '小于' },
-  { value: 'lte', label: '小于等于' },
-  { value: 'isEmpty', label: '为空' },
-  { value: 'isNotEmpty', label: '不为空' }
+  { value: 'SUM', label: '求和' },
+  { value: 'AVG', label: '平均值' },
+  { value: 'COUNT', label: '统计记录总数' },
+  { value: 'COUNTA', label: '非空记录数' },
+  { value: 'COUNT_DISTINCT', label: '去重计数' },
+  { value: 'MAX', label: '最大值' },
+  { value: 'MIN', label: '最小值' }
 ];
 
 const FORMAT_OPTIONS: Array<{ value: NumberFormatMode; label: string; example: string }> = [
@@ -85,11 +73,20 @@ const FORMAT_OPTIONS: Array<{ value: NumberFormatMode; label: string; example: s
 
 const COLOR_SWATCHES = [
   { label: '默认黑', value: '#1f2329' },
+  { label: '深砖红', value: '#b80000' },
   { label: '飞书蓝', value: '#3370ff' },
   { label: '翡翠绿', value: '#00b42a' },
   { label: '活力橙', value: '#ff7d00' },
   { label: '警示红', value: '#f54a45' },
   { label: '优雅紫', value: '#722ed1' }
+];
+
+const TITLE_COLOR_SWATCHES = [
+  { label: '默认灰', value: '#646a73' },
+  { label: '深黑', value: '#1f2329' },
+  { label: '深砖红', value: '#b80000' },
+  { label: '飞书蓝', value: '#3370ff' },
+  { label: '翡翠绿', value: '#00b42a' }
 ];
 
 const VAR_KEYS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'];
@@ -107,6 +104,8 @@ export const ConfigSidebar: React.FC<ConfigSidebarProps> = ({
   onEnsureTableSchema,
   onSave
 }) => {
+  const [filterModalVarIdx, setFilterModalVarIdx] = useState<number | null>(null);
+
   const resultMap = useMemo(() => {
     const m: Record<string, VariableComputeResult> = {};
     for (const r of variableResults) m[r.key] = r;
@@ -148,131 +147,140 @@ export const ConfigSidebar: React.FC<ConfigSidebarProps> = ({
     onChange({ ...config, variables: nextVars });
   };
 
-  const addFilterRule = (varIdx: number) => {
-    const v = config.variables[varIdx];
-    const fields = schemaMap[v.tableId]?.fields || [];
-    const newRule: MetricFilterRule = {
-      id: `f_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      fieldId: fields[0]?.id || '',
-      operator: 'is',
-      value: ''
-    };
-    updateVariable(varIdx, { filters: [...(v.filters || []), newRule] });
-  };
-
-  const updateFilterRule = (
-    varIdx: number,
-    ruleId: string,
-    patch: Partial<MetricFilterRule>
-  ) => {
-    const v = config.variables[varIdx];
-    const nextFilters = (v.filters || []).map((f) =>
-      f.id === ruleId ? { ...f, ...patch } : f
-    );
-    updateVariable(varIdx, { filters: nextFilters });
-  };
-
-  const removeFilterRule = (varIdx: number, ruleId: string) => {
-    const v = config.variables[varIdx];
-    updateVariable(varIdx, {
-      filters: (v.filters || []).filter((f) => f.id !== ruleId)
-    });
-  };
-
   const appendToFormula = (snippet: string) => {
     const cur = config.formula || '';
-    const sep = cur && !cur.endsWith(' ') && !cur.endsWith('(') && !snippet.startsWith(')') ? ' ' : '';
+    const sep =
+      cur && !cur.endsWith(' ') && !cur.endsWith('(') && !snippet.startsWith(')')
+        ? ' '
+        : '';
     onChange({ ...config, formula: `${cur}${sep}${snippet}` });
   };
+
+  const activeFilterVar =
+    filterModalVarIdx !== null ? config.variables[filterModalVarIdx] : null;
+  const activeFilterFields = activeFilterVar
+    ? schemaMap[activeFilterVar.tableId]?.fields || []
+    : [];
 
   return (
     <div className="config-sidebar">
       <div className="config-sidebar-header">
         <span className="config-sidebar-title">跨表公式指标卡</span>
-        <Tag size="small" color="blue" type="light">
-          v1.0
-        </Tag>
       </div>
 
       <div className="config-sidebar-body">
-        <Tabs type="line" size="small" defaultActiveKey="data" className="config-tabs">
-          {/* Tab 1: 数据与公式 */}
-          <TabPane tab="数据与公式" itemKey="data">
-            <div className="config-section">
-              {bases.length > 0 && (
-                <div className="form-item">
-                  <div className="form-label">多维表格</div>
-                  <Select
-                    value={config.baseToken || undefined}
-                    placeholder="选择多维表格"
-                    style={{ width: '100%' }}
-                    onChange={(val) => onBaseChange(String(val))}
-                    optionList={bases.map((b) => ({ value: b.token, label: b.name }))}
-                  />
-                </div>
-              )}
-
-              <div className="section-row-between">
-                <div className="form-label" style={{ marginBottom: 0 }}>
-                  数据变量（支持跨多张表）
-                </div>
-                {config.variables.length < VAR_KEYS.length && (
-                  <Button
-                    size="small"
-                    theme="borderless"
-                    icon={<IconPlus />}
-                    onClick={addVariable}
+        <Tabs type="line" size="medium" defaultActiveKey="basic" className="feishu-config-tabs">
+          {/* Tab 1: 基础配置（对标飞书原生进度图/指标卡配置视觉） */}
+          <TabPane tab="基础配置" itemKey="basic">
+            <div className="feishu-config-stack">
+              {/* 标题区 */}
+              <div className="feishu-field-group">
+                <div className="feishu-label">标题</div>
+                <Input
+                  size="default"
+                  placeholder="输入指标名称（如：派单转化率）"
+                  value={config.title}
+                  onChange={(val) => onChange({ ...config, title: val })}
+                />
+                <div className="feishu-checkbox-row">
+                  <Checkbox
+                    checked={config.showTitle}
+                    onChange={(e) =>
+                      onChange({ ...config, showTitle: Boolean(e.target.checked) })
+                    }
                   >
-                    添加变量
-                  </Button>
-                )}
+                    显示标题
+                  </Checkbox>
+                  <Checkbox
+                    checked={config.showBreakdown}
+                    onChange={(e) =>
+                      onChange({ ...config, showBreakdown: Boolean(e.target.checked) })
+                    }
+                  >
+                    显示变量明细
+                  </Checkbox>
+                </div>
               </div>
 
-              <div className="var-list">
-                {config.variables.map((v, idx) => {
-                  const schema = schemaMap[v.tableId];
-                  const fields = schema?.fields || [];
-                  const views = schema?.views || [];
-                  const res = resultMap[v.key];
+              {bases.length > 0 && (
+                <>
+                  <div className="feishu-divider" />
+                  <div className="feishu-field-group">
+                    <div className="feishu-label">多维表格</div>
+                    <Select
+                      value={config.baseToken || undefined}
+                      placeholder="选择多维表格"
+                      style={{ width: '100%' }}
+                      onChange={(val) => onBaseChange(String(val))}
+                      optionList={bases.map((b) => ({ value: b.token, label: b.name }))}
+                    />
+                  </div>
+                </>
+              )}
 
-                  return (
-                    <div key={v.key} className="var-card">
-                      <div className="var-card-head">
-                        <div className="var-card-head-left">
-                          <Tag color="blue" size="small" type="solid">
-                            {v.key}
-                          </Tag>
-                          <Input
-                            size="small"
-                            value={v.label}
-                            placeholder={`指标 ${v.key} 名称`}
-                            onChange={(val) => updateVariable(idx, { label: val })}
-                            style={{ width: 120 }}
-                          />
-                        </div>
-                        <div className="var-card-head-right">
-                          <span className="var-preview-val" title="当前计算值">
-                            {res && !res.error ? `= ${formatCompactNumber(res.value)}` : '--'}
-                          </span>
-                          {config.variables.length > 1 && (
-                            <Button
+              <div className="feishu-divider" />
+
+              {/* 数据变量区 */}
+              <div className="feishu-field-group">
+                <div className="feishu-row-between">
+                  <span className="feishu-label" style={{ marginBottom: 0 }}>
+                    数据来源（可跨表）
+                  </span>
+                  {config.variables.length < VAR_KEYS.length && (
+                    <Button
+                      size="small"
+                      theme="borderless"
+                      icon={<IconPlus />}
+                      onClick={addVariable}
+                    >
+                      添加变量
+                    </Button>
+                  )}
+                </div>
+
+                <div className="feishu-var-stack">
+                  {config.variables.map((v, idx) => {
+                    const schema = schemaMap[v.tableId];
+                    const fields = schema?.fields || [];
+                    const views = schema?.views || [];
+                    const res = resultMap[v.key];
+                    const filterCount = (v.filters || []).filter((f) => Boolean(f.fieldId)).length;
+
+                    return (
+                      <div key={v.key} className="feishu-var-box">
+                        <div className="feishu-var-box-header">
+                          <div className="feishu-var-title-group">
+                            <span className="feishu-var-badge">{v.key}</span>
+                            <Input
                               size="small"
-                              theme="borderless"
-                              type="danger"
-                              icon={<IconDelete />}
-                              onClick={() => removeVariable(idx)}
+                              className="feishu-var-name-input"
+                              value={v.label}
+                              placeholder={`指标 ${v.key}`}
+                              onChange={(val) => updateVariable(idx, { label: val })}
                             />
-                          )}
+                          </div>
+                          <div className="feishu-var-actions">
+                            <span className="feishu-var-val" title="当前统计值">
+                              {res && !res.error ? formatCompactNumber(res.value) : '--'}
+                            </span>
+                            {config.variables.length > 1 && (
+                              <Button
+                                size="small"
+                                theme="borderless"
+                                type="tertiary"
+                                icon={<IconDelete />}
+                                onClick={() => removeVariable(idx)}
+                              />
+                            )}
+                          </div>
                         </div>
-                      </div>
 
-                      <div className="var-grid-2">
-                        <div>
-                          <div className="mini-label">数据表</div>
+                        <div className="feishu-sub-field">
+                          <div className="feishu-sub-label">数据表</div>
                           <Select
-                            size="small"
                             style={{ width: '100%' }}
                             placeholder="选择数据表"
+                            prefix={<IconGridView style={{ color: '#646a73' }} />}
                             value={v.tableId || undefined}
                             onChange={(val) => {
                               const tid = String(val);
@@ -290,200 +298,76 @@ export const ConfigSidebar: React.FC<ConfigSidebarProps> = ({
                             }))}
                           />
                         </div>
-                        <div>
-                          <div className="mini-label">数据范围</div>
-                          <Select
-                            size="small"
-                            style={{ width: '100%' }}
-                            value={v.viewId || 'ALL'}
-                            disabled={!v.tableId}
-                            onChange={(val) => updateVariable(idx, { viewId: String(val) })}
-                            optionList={[
-                              { value: 'ALL', label: '全部记录' },
-                              ...views.map((vw) => ({
-                                value: vw.id,
-                                label: `视图：${vw.name}`
-                              }))
-                            ]}
-                          />
-                        </div>
-                      </div>
 
-                      <div className="var-grid-2" style={{ marginTop: 8 }}>
-                        <div>
-                          <div className="mini-label">汇总方式</div>
-                          <Select
-                            size="small"
-                            style={{ width: '100%' }}
-                            value={v.aggregation}
-                            onChange={(val) =>
-                              updateVariable(idx, { aggregation: val as AggregationType })
-                            }
-                            optionList={AGG_OPTIONS}
-                          />
-                        </div>
-                        <div>
-                          <div className="mini-label">统计字段</div>
-                          <Select
-                            size="small"
-                            style={{ width: '100%' }}
-                            placeholder={v.aggregation === 'COUNT' ? '按记录计数无需选字段' : '选择字段'}
-                            disabled={!v.tableId || v.aggregation === 'COUNT'}
-                            value={v.fieldId || undefined}
-                            onChange={(val) => updateVariable(idx, { fieldId: String(val) })}
-                            optionList={fields.map((f) => ({
-                              value: f.id,
-                              label: f.name
-                            }))}
-                          />
-                        </div>
-                      </div>
-
-                      {/* 条件筛选区 */}
-                      <div className="filter-block">
-                        <div className="filter-block-head">
-                          <span className="mini-label" style={{ marginBottom: 0 }}>
-                            筛选条件 {v.filters.length > 0 ? `(${v.filters.length})` : ''}
-                          </span>
-                          <div className="filter-block-actions">
-                            {v.filters.length > 1 && (
-                              <Select
-                                size="small"
-                                value={v.filterLogic}
-                                onChange={(val) =>
-                                  updateVariable(idx, {
-                                    filterLogic: val as 'and' | 'or'
-                                  })
-                                }
-                                style={{ width: 64 }}
-                                optionList={[
-                                  { value: 'and', label: '且' },
-                                  { value: 'or', label: '或' }
-                                ]}
-                              />
-                            )}
-                            <Button
-                              size="small"
-                              theme="borderless"
-                              icon={<IconPlus />}
+                        <div className="feishu-sub-field">
+                          <div className="feishu-sub-label">数据范围</div>
+                          <div className="feishu-scope-row">
+                            <Select
+                              style={{ flex: 1, minWidth: 0 }}
+                              value={v.viewId || 'ALL'}
                               disabled={!v.tableId}
-                              onClick={() => addFilterRule(idx)}
+                              onChange={(val) => updateVariable(idx, { viewId: String(val) })}
+                              optionList={[
+                                { value: 'ALL', label: '全部数据' },
+                                ...views.map((vw) => ({
+                                  value: vw.id,
+                                  label: vw.name
+                                }))
+                              ]}
+                            />
+                            <button
+                              type="button"
+                              className={`feishu-filter-trigger ${filterCount > 0 ? 'has-filter' : ''}`}
+                              disabled={!v.tableId}
+                              onClick={() => {
+                                onEnsureTableSchema(v.tableId);
+                                setFilterModalVarIdx(idx);
+                              }}
                             >
-                              加条件
-                            </Button>
+                              <IconFilter size="small" />
+                              <span>{filterCount > 0 ? `筛选 (${filterCount})` : '筛选'}</span>
+                            </button>
                           </div>
                         </div>
 
-                        {v.filters.map((rule) => {
-                          const targetField = fields.find((f) => f.id === rule.fieldId);
-                          const needValue =
-                            rule.operator !== 'isEmpty' && rule.operator !== 'isNotEmpty';
-                          const hasOptions =
-                            Array.isArray(targetField?.options) &&
-                            targetField!.options!.length > 0 &&
-                            (rule.operator === 'is' ||
-                              rule.operator === 'isNot' ||
-                              rule.operator === 'contains' ||
-                              rule.operator === 'doesNotContain');
-                          const isCheckbox = targetField?.type === 7;
-
-                          return (
-                            <div key={rule.id} className="filter-rule-row">
+                        <div className="feishu-sub-field">
+                          <div className="feishu-sub-label">数值</div>
+                          <div className="feishu-metric-row">
+                            <Select
+                              style={{ width: v.aggregation === 'COUNT' ? '100%' : 122, flexShrink: 0 }}
+                              value={v.aggregation}
+                              onChange={(val) =>
+                                updateVariable(idx, { aggregation: val as AggregationType })
+                              }
+                              optionList={AGG_OPTIONS}
+                            />
+                            {v.aggregation !== 'COUNT' && (
                               <Select
-                                size="small"
-                                style={{ width: 92 }}
-                                placeholder="字段"
-                                value={rule.fieldId || undefined}
-                                onChange={(val) =>
-                                  updateFilterRule(idx, rule.id, {
-                                    fieldId: String(val),
-                                    value: ''
-                                  })
-                                }
+                                style={{ flex: 1, minWidth: 0 }}
+                                placeholder="选择字段"
+                                filter
+                                disabled={!v.tableId}
+                                value={v.fieldId || undefined}
+                                onChange={(val) => updateVariable(idx, { fieldId: String(val) })}
                                 optionList={fields.map((f) => ({
                                   value: f.id,
                                   label: f.name
                                 }))}
                               />
-                              <Select
-                                size="small"
-                                style={{ width: 78 }}
-                                value={rule.operator}
-                                onChange={(val) =>
-                                  updateFilterRule(idx, rule.id, {
-                                    operator: val as FilterOperatorType
-                                  })
-                                }
-                                optionList={OPERATOR_OPTIONS}
-                              />
-                              {needValue && (
-                                <>
-                                  {isCheckbox ? (
-                                    <Select
-                                      size="small"
-                                      style={{ flex: 1, minWidth: 68 }}
-                                      placeholder="状态"
-                                      value={rule.value || undefined}
-                                      onChange={(val) =>
-                                        updateFilterRule(idx, rule.id, {
-                                          value: String(val)
-                                        })
-                                      }
-                                      optionList={[
-                                        { value: 'true', label: '已勾选' },
-                                        { value: 'false', label: '未勾选' }
-                                      ]}
-                                    />
-                                  ) : hasOptions ? (
-                                    <Select
-                                      size="small"
-                                      style={{ flex: 1, minWidth: 68 }}
-                                      placeholder="选选项"
-                                      filter
-                                      allowCreate
-                                      value={rule.value || undefined}
-                                      onChange={(val) =>
-                                        updateFilterRule(idx, rule.id, {
-                                          value: String(val)
-                                        })
-                                      }
-                                      optionList={targetField!.options!.map((o) => ({
-                                        value: o.name,
-                                        label: o.name
-                                      }))}
-                                    />
-                                  ) : (
-                                    <Input
-                                      size="small"
-                                      style={{ flex: 1, minWidth: 68 }}
-                                      placeholder="输入值"
-                                      value={rule.value}
-                                      onChange={(val) =>
-                                        updateFilterRule(idx, rule.id, { value: val })
-                                      }
-                                    />
-                                  )}
-                                </>
-                              )}
-                              <Button
-                                size="small"
-                                theme="borderless"
-                                type="tertiary"
-                                icon={<IconDelete />}
-                                onClick={() => removeFilterRule(idx, rule.id)}
-                              />
-                            </div>
-                          );
-                        })}
+                            )}
+                          </div>
+                        </div>
                       </div>
-                    </div>
-                  );
-                })}
+                    );
+                  })}
+                </div>
               </div>
 
-              {/* 公式编辑区 */}
-              <div className="formula-editor-box">
-                <div className="form-label">计算公式</div>
+              <div className="feishu-divider" />
+
+              {/* 计算公式区 */}
+              <div className="feishu-field-group">
+                <div className="feishu-label">计算公式</div>
                 <Input
                   value={config.formula}
                   placeholder="例如：A / B 或 (A - B) / B"
@@ -512,9 +396,6 @@ export const ConfigSidebar: React.FC<ConfigSidebarProps> = ({
                   ))}
                 </div>
                 <div className="formula-presets">
-                  <span className="mini-label" style={{ marginBottom: 0 }}>
-                    常用：
-                  </span>
                   {[
                     { label: '占比 A/B', expr: 'A / B' },
                     { label: '增长率 (A-B)/B', expr: '(A - B) / B' },
@@ -535,14 +416,12 @@ export const ConfigSidebar: React.FC<ConfigSidebarProps> = ({
                   <div className="formula-err-tip">{formulaResult.error}</div>
                 )}
               </div>
-            </div>
-          </TabPane>
 
-          {/* Tab 2: 格式 */}
-          <TabPane tab="格式" itemKey="format">
-            <div className="config-section">
-              <div className="form-item">
-                <div className="form-label">数值显示格式</div>
+              <div className="feishu-divider" />
+
+              {/* 数字格式（直接放在基础配置底部，对标图3！） */}
+              <div className="feishu-field-group">
+                <div className="feishu-label">数字格式</div>
                 <Select
                   style={{ width: '100%' }}
                   value={config.formatMode}
@@ -554,177 +433,97 @@ export const ConfigSidebar: React.FC<ConfigSidebarProps> = ({
                     label: `${o.label}  (${o.example})`
                   }))}
                 />
-              </div>
 
-              <div className="form-item">
-                <div className="form-label">保留小数位数</div>
-                <RadioGroup
-                  type="button"
-                  buttonSize="small"
-                  value={config.decimals}
-                  onChange={(e) =>
-                    onChange({ ...config, decimals: Number(e.target.value) })
-                  }
-                >
-                  <Radio value={0}>整数</Radio>
-                  <Radio value={1}>1位</Radio>
-                  <Radio value={2}>2位</Radio>
-                  <Radio value={3}>3位</Radio>
-                  <Radio value={4}>4位</Radio>
-                </RadioGroup>
-              </div>
+                <div className="feishu-sub-label" style={{ marginTop: 8 }}>
+                  小数位数
+                </div>
+                <div className="feishu-segmented">
+                  {[
+                    { v: 0, l: '整数' },
+                    { v: 1, l: '1位' },
+                    { v: 2, l: '2位' },
+                    { v: 3, l: '3位' },
+                    { v: 4, l: '4位' }
+                  ].map((item) => (
+                    <button
+                      key={item.v}
+                      type="button"
+                      className={`feishu-seg-btn ${config.decimals === item.v ? 'active' : ''}`}
+                      onClick={() => onChange({ ...config, decimals: item.v })}
+                    >
+                      {item.l}
+                    </button>
+                  ))}
+                </div>
 
-              <div className="form-item switch-row">
-                <span className="form-label" style={{ marginBottom: 0 }}>
-                  显示千分位分隔符 (1,234)
-                </span>
-                <Switch
-                  size="small"
-                  checked={config.useGrouping}
-                  onChange={(checked) => onChange({ ...config, useGrouping: checked })}
-                />
-              </div>
-
-              {config.formatMode === 'custom' && (
-                <div className="var-grid-2" style={{ marginBottom: 14 }}>
-                  <div>
-                    <div className="form-label">前缀</div>
+                {config.formatMode === 'custom' && (
+                  <div className="var-grid-2" style={{ marginTop: 8 }}>
                     <Input
-                      size="small"
-                      placeholder="如 ¥ 或 +"
+                      placeholder="前缀（如 ¥）"
                       value={config.prefix}
                       onChange={(val) => onChange({ ...config, prefix: val })}
                     />
-                  </div>
-                  <div>
-                    <div className="form-label">后缀</div>
                     <Input
-                      size="small"
-                      placeholder="如 单 / 人 / 天"
+                      placeholder="后缀（如 单）"
                       value={config.suffix}
                       onChange={(val) => onChange({ ...config, suffix: val })}
                     />
                   </div>
-                </div>
-              )}
-
-              <div className="form-item">
-                <div className="form-label">分母为 0 或无数据时显示</div>
-                <RadioGroup
-                  type="button"
-                  buttonSize="small"
-                  value={config.zeroDivBehavior}
-                  onChange={(e) =>
-                    onChange({
-                      ...config,
-                      zeroDivBehavior: e.target.value as 'dash' | 'zero' | 'custom'
-                    })
-                  }
-                >
-                  <Radio value="dash">显示 --</Radio>
-                  <Radio value="zero">按 0 显示</Radio>
-                  <Radio value="custom">自定义</Radio>
-                </RadioGroup>
-                {config.zeroDivBehavior === 'custom' && (
-                  <Input
-                    size="small"
-                    style={{ marginTop: 8 }}
-                    placeholder="如：暂无数据"
-                    value={config.zeroDivCustomText}
-                    onChange={(val) =>
-                      onChange({ ...config, zeroDivCustomText: val })
-                    }
-                  />
                 )}
               </div>
             </div>
           </TabPane>
 
-          {/* Tab 3: 样式 */}
-          <TabPane tab="样式" itemKey="style">
-            <div className="config-section">
-              <div className="form-item switch-row">
-                <span className="form-label" style={{ marginBottom: 0 }}>
-                  显示卡片标题
-                </span>
-                <Switch
-                  size="small"
-                  checked={config.showTitle}
-                  onChange={(checked) => onChange({ ...config, showTitle: checked })}
-                />
+          {/* Tab 2: 自定义配置（样式、颜色、字号、阈值变色） */}
+          <TabPane tab="自定义配置" itemKey="custom">
+            <div className="feishu-config-stack">
+              <div className="feishu-field-group">
+                <div className="feishu-label">对齐方式</div>
+                <div className="feishu-segmented">
+                  {(
+                    [
+                      { v: 'left', l: '左对齐' },
+                      { v: 'center', l: '居中对齐' }
+                    ] as Array<{ v: CardAlign; l: string }>
+                  ).map((item) => (
+                    <button
+                      key={item.v}
+                      type="button"
+                      className={`feishu-seg-btn ${config.align === item.v ? 'active' : ''}`}
+                      onClick={() => onChange({ ...config, align: item.v })}
+                    >
+                      {item.l}
+                    </button>
+                  ))}
+                </div>
               </div>
 
-              {config.showTitle && (
-                <>
-                  <div className="form-item">
-                    <div className="form-label">指标标题</div>
-                    <Input
-                      placeholder="输入指标卡名称"
-                      value={config.title}
-                      onChange={(val) => onChange({ ...config, title: val })}
-                    />
-                  </div>
-                  <div className="form-item">
-                    <div className="form-label">副标题 / 口径说明（选填）</div>
-                    <Input
-                      placeholder="如：本月回款 / 本月目标"
-                      value={config.subtitle}
-                      onChange={(val) => onChange({ ...config, subtitle: val })}
-                    />
-                  </div>
-                </>
-              )}
-
-              <div className="form-item switch-row">
-                <span className="form-label" style={{ marginBottom: 0 }}>
-                  下方展示各变量明细
-                </span>
-                <Switch
-                  size="small"
-                  checked={config.showBreakdown}
-                  onChange={(checked) =>
-                    onChange({ ...config, showBreakdown: checked })
-                  }
-                />
+              <div className="feishu-field-group">
+                <div className="feishu-label">数字字号</div>
+                <div className="feishu-segmented">
+                  {(
+                    [
+                      { v: 'auto', l: '自适应' },
+                      { v: 'md', l: '标准' },
+                      { v: 'lg', l: '大号' },
+                      { v: 'xl', l: '超大' },
+                      { v: 'xxl', l: '特大' }
+                    ] as Array<{ v: CardValueSize; l: string }>
+                  ).map((item) => (
+                    <button
+                      key={item.v}
+                      type="button"
+                      className={`feishu-seg-btn ${config.valueSize === item.v ? 'active' : ''}`}
+                      onClick={() => onChange({ ...config, valueSize: item.v })}
+                    >
+                      {item.l}
+                    </button>
+                  ))}
+                </div>
               </div>
 
-              <div className="form-item">
-                <div className="form-label">对齐方式</div>
-                <RadioGroup
-                  type="button"
-                  buttonSize="small"
-                  value={config.align}
-                  onChange={(e) =>
-                    onChange({ ...config, align: e.target.value as 'left' | 'center' })
-                  }
-                >
-                  <Radio value="left">左对齐</Radio>
-                  <Radio value="center">居中对齐</Radio>
-                </RadioGroup>
-              </div>
-
-              <div className="form-item">
-                <div className="form-label">数字字号</div>
-                <RadioGroup
-                  type="button"
-                  buttonSize="small"
-                  value={config.valueSize}
-                  onChange={(e) =>
-                    onChange({
-                      ...config,
-                      valueSize: e.target.value as 'auto' | 'md' | 'lg' | 'xl'
-                    })
-                  }
-                >
-                  <Radio value="auto">自适应</Radio>
-                  <Radio value="md">标准</Radio>
-                  <Radio value="lg">大号</Radio>
-                  <Radio value="xl">超大</Radio>
-                </RadioGroup>
-              </div>
-
-              <div className="form-item">
-                <div className="form-label">数字颜色</div>
+              <div className="feishu-field-group">
+                <div className="feishu-label">数字颜色</div>
                 <div className="color-swatch-row">
                   {COLOR_SWATCHES.map((c) => (
                     <button
@@ -741,8 +540,82 @@ export const ConfigSidebar: React.FC<ConfigSidebarProps> = ({
                 </div>
               </div>
 
-              <div className="form-item switch-row">
-                <span className="form-label" style={{ marginBottom: 0 }}>
+              <div className="feishu-field-group">
+                <div className="feishu-label">标题颜色</div>
+                <div className="color-swatch-row">
+                  {TITLE_COLOR_SWATCHES.map((c) => (
+                    <button
+                      key={c.value}
+                      type="button"
+                      title={c.label}
+                      className={`color-swatch ${
+                        (config.titleColor || '#646a73') === c.value ? 'active' : ''
+                      }`}
+                      style={{ backgroundColor: c.value }}
+                      onClick={() => onChange({ ...config, titleColor: c.value })}
+                    />
+                  ))}
+                </div>
+              </div>
+
+              <div className="feishu-field-group">
+                <div className="feishu-label">副标题 / 口径说明（选填）</div>
+                <Input
+                  placeholder="留空则不占任何高度"
+                  value={config.subtitle}
+                  onChange={(val) => onChange({ ...config, subtitle: val })}
+                />
+              </div>
+
+              <div className="feishu-divider" />
+
+              <div className="feishu-switch-row">
+                <span className="feishu-label" style={{ marginBottom: 0 }}>
+                  千分位分隔符 (1,234)
+                </span>
+                <Switch
+                  size="small"
+                  checked={config.useGrouping}
+                  onChange={(checked) => onChange({ ...config, useGrouping: checked })}
+                />
+              </div>
+
+              <div className="feishu-field-group">
+                <div className="feishu-label">分母为 0 或无数据时显示</div>
+                <div className="feishu-segmented">
+                  {(
+                    [
+                      { v: 'dash', l: '显示 --' },
+                      { v: 'zero', l: '按 0 显示' },
+                      { v: 'custom', l: '自定义' }
+                    ] as const
+                  ).map((item) => (
+                    <button
+                      key={item.v}
+                      type="button"
+                      className={`feishu-seg-btn ${config.zeroDivBehavior === item.v ? 'active' : ''}`}
+                      onClick={() => onChange({ ...config, zeroDivBehavior: item.v })}
+                    >
+                      {item.l}
+                    </button>
+                  ))}
+                </div>
+                {config.zeroDivBehavior === 'custom' && (
+                  <Input
+                    style={{ marginTop: 8 }}
+                    placeholder="如：暂无数据"
+                    value={config.zeroDivCustomText}
+                    onChange={(val) =>
+                      onChange({ ...config, zeroDivCustomText: val })
+                    }
+                  />
+                )}
+              </div>
+
+              <div className="feishu-divider" />
+
+              <div className="feishu-switch-row">
+                <span className="feishu-label" style={{ marginBottom: 0 }}>
                   按阈值自动变色（达标绿 / 预警红）
                 </span>
                 <Switch
@@ -760,9 +633,8 @@ export const ConfigSidebar: React.FC<ConfigSidebarProps> = ({
               {config.thresholdColor.enabled && (
                 <div className="var-grid-2">
                   <div>
-                    <div className="mini-label">达标值 (≥ 变绿)</div>
+                    <div className="feishu-sub-label">达标值 (≥ 变绿)</div>
                     <Input
-                      size="small"
                       placeholder="如 0.8 或 10000"
                       value={config.thresholdColor.highThreshold}
                       onChange={(val) =>
@@ -777,9 +649,8 @@ export const ConfigSidebar: React.FC<ConfigSidebarProps> = ({
                     />
                   </div>
                   <div>
-                    <div className="mini-label">预警值 (&lt; 变红)</div>
+                    <div className="feishu-sub-label">预警值 (&lt; 变红)</div>
                     <Input
-                      size="small"
                       placeholder="如 0.5 或 5000"
                       value={config.thresholdColor.lowThreshold}
                       onChange={(val) =>
@@ -805,12 +676,30 @@ export const ConfigSidebar: React.FC<ConfigSidebarProps> = ({
           theme="solid"
           type="primary"
           block
+          size="large"
           loading={saving}
           onClick={onSave}
         >
           确定
         </Button>
       </div>
+
+      {activeFilterVar && filterModalVarIdx !== null && (
+        <FilterModal
+          visible={true}
+          variableLabel={`${activeFilterVar.key} · ${activeFilterVar.label || `指标 ${activeFilterVar.key}`}`}
+          fields={activeFilterFields}
+          filterLogic={activeFilterVar.filterLogic}
+          filters={activeFilterVar.filters || []}
+          onClose={() => setFilterModalVarIdx(null)}
+          onChange={(nextLogic, nextFilters) =>
+            updateVariable(filterModalVarIdx, {
+              filterLogic: nextLogic,
+              filters: nextFilters
+            })
+          }
+        />
+      )}
     </div>
   );
 };
