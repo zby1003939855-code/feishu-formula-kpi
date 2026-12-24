@@ -574,3 +574,41 @@ body[theme-mode='dark'] .color-swatch.active {
 .filter-modal-add {
   margin-top: 2px;
 }
+
+.date-mode-toggle {
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  border: 1px solid var(--semi-color-border, #dee0e3);
+  background-color: var(--semi-color-bg-0, #ffffff);
+  color: var(--semi-color-text-2, #646a73);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: all 0.15s ease;
+}
+
+.date-mode-toggle:hover {
+  border-color: #3370ff;
+  color: #3370ff;
+}
+
+.date-mode-toggle.active {
+  background-color: rgba(51, 112, 255, 0.1);
+  border-color: #3370ff;
+  color: #3370ff;
+}
+
+.filter-modal-add {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.filter-date-hint {
+  font-size: 12px;
+  color: var(--semi-color-text-2, #8f959e);
+}

@@ -1,11 +1,11 @@
 import React from 'react';
-import { Button, DatePicker, Input, Modal, Select } from '@douyinfe/semi-ui';
-import { IconDelete, IconPlus } from '@douyinfe/semi-icons';
+import { Button, DatePicker, Input, Modal, Select, Tooltip } from '@douyinfe/semi-ui';
+import { IconCalendar, IconDelete, IconPlus } from '@douyinfe/semi-icons';
 import {
   DatePresetType,
   FilterLogic,
   FilterOperatorType,
-  isDateFieldType,
+  isDateLikeField,
   isDateOperator,
   MetricFilterRule,
   SimpleFieldMeta
@@ -86,13 +86,13 @@ export const FilterModal: React.FC<FilterModalProps> = ({
 }) => {
   const handleAddRule = () => {
     const first = fields[0];
-    const isDate = isDateFieldType(first?.type);
+    const isDate = isDateLikeField(first);
     const newRule: MetricFilterRule = {
       id: `f_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       fieldId: first?.id || '',
       operator: isDate ? 'dateIs' : 'is',
       value: '',
-      ...(isDate ? { datePreset: 'thisMonth' as DatePresetType } : {})
+      ...(isDate ? { datePreset: 'thisMonth' as DatePresetType, forceDateMode: true } : {})
     };
     onChange(filterLogic, [...filters, newRule]);
   };
@@ -117,7 +117,7 @@ export const FilterModal: React.FC<FilterModalProps> = ({
       okText="完成"
       cancelButtonProps={{ style: { display: 'none' } }}
       title={`设置筛选条件 · ${variableLabel}`}
-      width={600}
+      width={650}
       centered
       className="feishu-filter-modal"
     >
@@ -146,12 +146,16 @@ export const FilterModal: React.FC<FilterModalProps> = ({
           <div className="filter-modal-rows">
             {filters.map((rule) => {
               const targetField = fields.find((f) => f.id === rule.fieldId);
-              const dateField = isDateFieldType(targetField?.type) || isDateOperator(rule.operator);
+              const autoDate = isDateLikeField(targetField);
+              const dateMode =
+                Boolean(rule.forceDateMode) ||
+                isDateOperator(rule.operator) ||
+                (autoDate && rule.forceDateMode !== false);
               const needValue =
                 rule.operator !== 'isEmpty' && rule.operator !== 'isNotEmpty';
-              const isCheckbox = targetField?.type === 7;
+              const isCheckbox = !dateMode && targetField?.type === 7;
               const hasOptions =
-                !dateField &&
+                !dateMode &&
                 Array.isArray(targetField?.options) &&
                 targetField!.options!.length > 0 &&
                 (rule.operator === 'is' ||
@@ -169,48 +173,74 @@ export const FilterModal: React.FC<FilterModalProps> = ({
                     onChange={(val) => {
                       const fid = String(val);
                       const f = fields.find((item) => item.id === fid);
-                      const isDate = isDateFieldType(f?.type);
+                      const isDate = isDateLikeField(f);
                       handleUpdateRule(rule.id, {
                         fieldId: fid,
                         operator: isDate ? 'dateIs' : 'is',
                         value: '',
                         value2: '',
+                        forceDateMode: isDate,
                         datePreset: isDate ? 'thisMonth' : undefined
                       });
                     }}
                     optionList={fields.map((f) => ({
                       value: f.id,
-                      label: isDateFieldType(f.type) ? `📅 ${f.name}` : f.name
+                      label: isDateLikeField(f) ? `📅 ${f.name}` : f.name
                     }))}
                   />
 
+                  <Tooltip
+                    content={
+                      dateMode
+                        ? '当前按日期筛选（点击切回文本/数值筛选）'
+                        : '点击按日期筛选（自动将文本或公式转为日期）'
+                    }
+                  >
+                    <button
+                      type="button"
+                      className={`date-mode-toggle ${dateMode ? 'active' : ''}`}
+                      onClick={() => {
+                        const nextDate = !dateMode;
+                        handleUpdateRule(rule.id, {
+                          forceDateMode: nextDate,
+                          operator: nextDate ? 'dateIs' : 'is',
+                          value: '',
+                          value2: '',
+                          datePreset: nextDate ? 'thisMonth' : undefined
+                        });
+                      }}
+                    >
+                      <IconCalendar size="small" />
+                    </button>
+                  </Tooltip>
+
                   <Select
-                    style={{ width: 112, flexShrink: 0 }}
+                    style={{ width: 110, flexShrink: 0 }}
                     value={rule.operator}
                     onChange={(val) => {
                       const nextOp = val as FilterOperatorType;
                       handleUpdateRule(rule.id, {
                         operator: nextOp,
                         ...(nextOp === 'dateBetween'
-                          ? { datePreset: 'exact' }
+                          ? { datePreset: 'exact', forceDateMode: true }
                           : isDateOperator(nextOp) && !rule.datePreset
-                            ? { datePreset: 'thisMonth' }
+                            ? { datePreset: 'thisMonth', forceDateMode: true }
                             : {})
                       });
                     }}
-                    optionList={dateField ? DATE_OPERATORS : GENERAL_OPERATORS}
+                    optionList={dateMode ? DATE_OPERATORS : GENERAL_OPERATORS}
                   />
 
                   {needValue && (
                     <div className="filter-value-cell">
-                      {dateField ? (
+                      {dateMode ? (
                         rule.operator === 'dateBetween' ? (
                           <div className="date-between-group">
                             <DatePicker
                               type="date"
                               placeholder="开始日期"
                               value={rule.value || undefined}
-                              style={{ width: 124 }}
+                              style={{ width: 120 }}
                               onChange={(_d, ds) =>
                                 handleUpdateRule(rule.id, {
                                   value: formatDateToYmd(ds as string)
@@ -222,7 +252,7 @@ export const FilterModal: React.FC<FilterModalProps> = ({
                               type="date"
                               placeholder="结束日期"
                               value={rule.value2 || undefined}
-                              style={{ width: 124 }}
+                              style={{ width: 120 }}
                               onChange={(_d, ds) =>
                                 handleUpdateRule(rule.id, {
                                   value2: formatDateToYmd(ds as string)
@@ -234,7 +264,7 @@ export const FilterModal: React.FC<FilterModalProps> = ({
                           <div className="date-single-group">
                             <Select
                               style={{
-                                width: (rule.datePreset || 'exact') === 'exact' ? 108 : '100%'
+                                width: (rule.datePreset || 'exact') === 'exact' ? 104 : '100%'
                               }}
                               value={rule.datePreset || 'exact'}
                               onChange={(val) =>
@@ -249,7 +279,7 @@ export const FilterModal: React.FC<FilterModalProps> = ({
                                 type="date"
                                 placeholder="选择日期"
                                 value={rule.value || undefined}
-                                style={{ flex: 1, minWidth: 126 }}
+                                style={{ flex: 1, minWidth: 120 }}
                                 onChange={(_d, ds) =>
                                   handleUpdateRule(rule.id, {
                                     value: formatDateToYmd(ds as string)
@@ -321,6 +351,9 @@ export const FilterModal: React.FC<FilterModalProps> = ({
           >
             添加条件
           </Button>
+          <span className="filter-date-hint">
+            提示：公式或文本字段若存有日期，点日历图标即可一键按日期筛选
+          </span>
         </div>
       </div>
     </Modal>

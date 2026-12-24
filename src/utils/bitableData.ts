@@ -11,6 +11,7 @@ import {
   DatePresetType,
   DEFAULT_KPI_CONFIG,
   FormulaKpiConfig,
+  isDateFieldType,
   isDateOperator,
   MetricFilterRule,
   MetricVariable,
@@ -68,6 +69,22 @@ export async function loadTablesMeta(base: IBase): Promise<SimpleTableMeta[]> {
 }
 
 /**
+ * 检测字段是否为日期或公式/查找引用返回的日期格式
+ */
+function detectDateLikeField(f: { type: number; property?: unknown }): boolean {
+  if (isDateFieldType(f.type)) return true;
+  const prop = f.property as Record<string, unknown> | undefined;
+  if (!prop) return false;
+  // 飞书公式(20)/查找引用(19)的 dataType.type === 5 表示日期结果
+  const dataType = prop.dataType as Record<string, unknown> | undefined;
+  if (dataType && isDateFieldType(Number(dataType.type))) return true;
+  const nestedUi = (dataType?.ui_property || prop.ui_property || prop) as Record<string, unknown> | undefined;
+  const fmt = String(nestedUi?.date_formatter || prop.date_formatter || prop.formatter || '');
+  if (fmt && /(yyyy|YYYY|MM|dd|DD)/.test(fmt)) return true;
+  return false;
+}
+
+/**
  * 获取指定表的字段列表和视图列表
  */
 export async function loadTableSchema(
@@ -86,6 +103,7 @@ export async function loadTableSchema(
       id: f.id,
       name: f.name,
       type: f.type,
+      isDateLike: detectDateLikeField(f as { type: number; property?: unknown }),
       options: Array.isArray(prop?.options) ? prop.options : undefined
     };
   });
@@ -195,37 +213,60 @@ function extractCellNumber(val: unknown): number | null {
   return null;
 }
 
-/** 将飞书单元格值解析为本地日历时间戳（毫秒） */
+/**
+ * 将飞书任意单元格值（日期/时间戳/公式/查找引用/纯文本日期）智能转为本地日历时间戳（毫秒）
+ * 支持: 13位/10位时间戳、YYYY-MM-DD、YYYY/MM/DD、YYYY.MM.DD、YYYY年MM月DD日、YYYYMMDD、ISO字符串
+ */
 function extractCellTimestamp(val: unknown): number | null {
   if (val === null || val === undefined) return null;
   if (typeof val === 'number' && Number.isFinite(val)) {
-    // 10 位秒级时间戳 -> 毫秒；13 位毫秒级直接返回
-    if (val > 1e11) return val;
-    if (val > 1e8) return val * 1000;
+    if (val > 1e11) return val; // 13 位毫秒时间戳
+    if (val > 1e8) return val * 1000; // 10 位秒时间戳
+    // 8 位紧凑数字日期如 20261222
+    if (val >= 19000101 && val <= 21991231 && Number.isInteger(val)) {
+      const s = String(val);
+      const d = new Date(Number(s.slice(0, 4)), Number(s.slice(4, 6)) - 1, Number(s.slice(6, 8)));
+      return Number.isNaN(d.getTime()) ? null : d.getTime();
+    }
     return null;
   }
   if (typeof val === 'string') {
     const s = val.trim();
     if (!s) return null;
+    // 纯 10~13 位时间戳字符串
     if (/^\d{10,13}$/.test(s)) {
       const n = Number(s);
       return s.length === 10 ? n * 1000 : n;
     }
-    const normalized = s.replace(/\./g, '-').replace(/\//g, '-');
-    // 优先按本地日期解析 YYYY-MM-DD（避免 UTC 偏移导致差一天）
-    const ymd = normalized.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
-    if (ymd) {
-      const d = new Date(Number(ymd[1]), Number(ymd[2]) - 1, Number(ymd[3]));
+    // 纯 8 位紧凑日期如 "20261222"
+    if (/^\d{8}$/.test(s)) {
+      const d = new Date(Number(s.slice(0, 4)), Number(s.slice(4, 6)) - 1, Number(s.slice(6, 8)));
       return Number.isNaN(d.getTime()) ? null : d.getTime();
     }
-    const parsed = Date.parse(normalized);
+    // 中文日期如 "2026年12月22日" / "2026年12月22号"
+    const cnMatch = s.match(/(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*[日号]?/);
+    if (cnMatch) {
+      const d = new Date(Number(cnMatch[1]), Number(cnMatch[2]) - 1, Number(cnMatch[3]));
+      return Number.isNaN(d.getTime()) ? null : d.getTime();
+    }
+    // 常见分隔符 YYYY-MM-DD / YYYY/MM/DD / YYYY.MM.DD（允许后面带时分秒）
+    const sepMatch = s.match(/(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
+    if (sepMatch) {
+      const d = new Date(Number(sepMatch[1]), Number(sepMatch[2]) - 1, Number(sepMatch[3]));
+      return Number.isNaN(d.getTime()) ? null : d.getTime();
+    }
+    const parsed = Date.parse(s);
     return Number.isNaN(parsed) ? null : parsed;
   }
   if (Array.isArray(val)) {
+    if (val.length === 0) return null;
+    // 飞书公式/富文本常返回 [{ type: 'text', text: '2026-12-22' }]
     for (const item of val) {
       const ts = extractCellTimestamp(item);
       if (ts !== null) return ts;
     }
+    const joined = extractCellTexts(val).join('').trim();
+    if (joined) return extractCellTimestamp(joined);
     return null;
   }
   if (typeof val === 'object') {
@@ -283,7 +324,6 @@ function resolveDateRange(
       return [startOfDayMs(d), endOfDayMs(d)];
     }
     case 'thisWeek': {
-      // 周一为每周第一天（符合中国/飞书默认习惯）
       const wd = (now.getDay() + 6) % 7;
       const mon = new Date(y, m, day - wd);
       const sun = new Date(y, m, day - wd + 6);
@@ -356,7 +396,7 @@ function matchDateRule(raw: unknown, rule: MetricFilterRule): boolean {
   }
 
   const range = resolveDateRange(rule.datePreset, rule.value);
-  if (!range) return true; // 未填完日期时暂不过滤，避免误清空
+  if (!range) return true;
   const [startMs, endMs] = range;
 
   switch (rule.operator) {
@@ -405,7 +445,7 @@ function matchFilterRule(record: IRecord, rule: MetricFilterRule): boolean {
   if (rule.operator === 'isEmpty') return isCellEmpty(raw);
   if (rule.operator === 'isNotEmpty') return !isCellEmpty(raw);
 
-  if (isDateOperator(rule.operator)) {
+  if (isDateOperator(rule.operator) || rule.forceDateMode) {
     return matchDateRule(raw, rule);
   }
 

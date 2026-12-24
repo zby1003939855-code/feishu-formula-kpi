@@ -55,6 +55,8 @@ export interface MetricFilterRule {
   value2?: string;
   /** 日期快捷选项（默认 exact 具体日期） */
   datePreset?: DatePresetType;
+  /** 强制按日期模式筛选（适用于公式/查找引用/文本存储日期的场景） */
+  forceDateMode?: boolean;
 }
 
 export interface MetricVariable {
@@ -143,6 +145,8 @@ export interface SimpleFieldMeta {
   id: string;
   name: string;
   type: number;
+  /** 是否为日期类型或公式/引用返回的日期格式 */
+  isDateLike?: boolean;
   options?: FieldOptionItem[];
 }
 
@@ -168,6 +172,11 @@ export interface VariableComputeResult {
 /** 飞书日期类型字段判断（5=日期, 1001=创建时间, 1002=最后更新时间） */
 export function isDateFieldType(fieldType?: number): boolean {
   return fieldType === 5 || fieldType === 1001 || fieldType === 1002;
+}
+
+export function isDateLikeField(field?: SimpleFieldMeta): boolean {
+  if (!field) return false;
+  return isDateFieldType(field.type) || Boolean(field.isDateLike);
 }
 
 export function isDateOperator(op: FilterOperatorType): boolean {
