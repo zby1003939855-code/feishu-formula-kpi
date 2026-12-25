@@ -227,7 +227,7 @@ export const DEFAULT_KPI_CONFIG: FormulaKpiConfig = {
   useGrouping: true,
   prefix: '',
   suffix: '',
-  align: 'left',
+  align: 'center',
   valueSize: 'auto',
   valueColor: '#1f2329',
   showBreakdown: false,

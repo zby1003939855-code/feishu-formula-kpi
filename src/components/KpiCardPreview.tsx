@@ -17,6 +17,55 @@ interface KpiCardPreviewProps {
   isDark?: boolean;
 }
 
+const KPI_FONT_FAMILY =
+  "-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Helvetica Neue', 'Microsoft YaHei', sans-serif";
+
+let measureCanvasCtx: CanvasRenderingContext2D | null = null;
+
+function getMeasureCtx(): CanvasRenderingContext2D | null {
+  if (typeof document === 'undefined') return null;
+  if (!measureCanvasCtx) {
+    const canvas = document.createElement('canvas');
+    measureCanvasCtx = canvas.getContext('2d');
+  }
+  return measureCanvasCtx;
+}
+
+/** 精确测量在 100px 基准字号下，前缀 + 数值 + 后缀 的实际像素宽度 */
+function measureKpiWidthAt100(prefix: string, numberText: string, suffix: string): number {
+  const ctx = getMeasureCtx();
+  if (ctx) {
+    let total = 0;
+    if (prefix) {
+      ctx.font = `700 54px ${KPI_FONT_FAMILY}`;
+      total += ctx.measureText(prefix).width + 3;
+    }
+    ctx.font = `700 100px ${KPI_FONT_FAMILY}`;
+    // 计入 letter-spacing: -0.03em 的微缩
+    const numW = ctx.measureText(numberText).width - Math.max(0, numberText.length - 1) * 2.5;
+    total += Math.max(40, numW);
+    if (suffix) {
+      ctx.font = `700 54px ${KPI_FONT_FAMILY}`;
+      total += ctx.measureText(suffix).width + 3;
+    }
+    return Math.max(60, total);
+  }
+
+  // 兜底估算（按字符视觉权重计算）
+  const weight = (str: string, scale: number) =>
+    Array.from(str).reduce((acc, ch) => {
+      if (ch === '.' || ch === ',' || ch === ':') return acc + 28 * scale;
+      if (ch === '%' || ch === '¥' || ch === '$') return acc + 82 * scale;
+      if (/[\u4e00-\u9fa5]/.test(ch)) return acc + 96 * scale;
+      return acc + 58 * scale;
+    }, 0);
+
+  return Math.max(
+    60,
+    weight(prefix, 0.54) + weight(numberText, 1) + weight(suffix, 0.54)
+  );
+}
+
 export const KpiCardPreview: React.FC<KpiCardPreviewProps> = ({
   config,
   variableResults,
@@ -27,11 +76,16 @@ export const KpiCardPreview: React.FC<KpiCardPreviewProps> = ({
   isDark
 }) => {
   const stageRef = useRef<HTMLDivElement | null>(null);
-  const [boxSize, setBoxSize] = useState<{ w: number; h: number }>({ w: 300, h: 160 });
+  const [boxSize, setBoxSize] = useState<{ w: number; h: number }>({ w: 280, h: 140 });
 
   useEffect(() => {
     const el = stageRef.current;
-    if (!el || typeof ResizeObserver === 'undefined') return;
+    if (!el) return;
+    const initRect = el.getBoundingClientRect();
+    if (initRect.width > 0 && initRect.height > 0) {
+      setBoxSize({ w: initRect.width, h: initRect.height });
+    }
+    if (typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver((entries) => {
       const rect = entries[0]?.contentRect;
       if (rect && rect.width > 0 && rect.height > 0) {
@@ -86,22 +140,33 @@ export const KpiCardPreview: React.FC<KpiCardPreviewProps> = ({
   );
   const isPureNumber = !showHeader && !showBreakdownRow;
 
-  // 根据容器宽高和字符长度动态计算最饱满的原生指标卡字号（对标飞书原生指标卡视觉冲击力）
+  const titleFontSize = Math.round(Math.max(13, Math.min(18, boxSize.h * 0.115)));
+
+  // 极限自适应铺满算法：几乎零留白，按实际渲染像素宽度和剩余高度最大化放大
   const computeAutoFontSize = (): number => {
-    const availW = Math.max(120, boxSize.w - (isPureNumber ? 24 : 36));
-    const reservedH = (showHeader ? (config.subtitle ? 48 : 30) : 0) + (showBreakdownRow ? 34 : 0);
-    const availH = Math.max(48, boxSize.h - (isPureNumber ? 16 : 32) - reservedH);
-    const charCount = Math.max(3, formatted.fullText.length);
-    const byWidth = (availW / (charCount * 0.62));
-    const byHeight = availH * 0.78;
-    return Math.round(Math.max(34, Math.min(96, byWidth, byHeight)));
+    const availW = Math.max(80, boxSize.w - 8);
+    const headerH = showHeader
+      ? Math.round(titleFontSize * 1.25) + (config.subtitle ? 18 : 0) + 4
+      : 0;
+    const breakdownH = showBreakdownRow ? 28 : 0;
+    const availH = Math.max(36, boxSize.h - 4 - headerH - breakdownH);
+
+    const widthAt100 = measureKpiWidthAt100(
+      formatted.prefix,
+      formatted.numberText,
+      formatted.suffix
+    );
+
+    const byWidth = (availW / widthAt100) * 100 * 0.95;
+    const byHeight = availH * 0.94;
+    return Math.round(Math.max(28, Math.min(220, byWidth, byHeight)));
   };
 
   const fixedFontMap: Record<string, number> = {
     md: 42,
     lg: 56,
     xl: 72,
-    xxl: 88
+    xxl: 96
   };
 
   const resolvedFontSize =
@@ -109,7 +174,7 @@ export const KpiCardPreview: React.FC<KpiCardPreviewProps> = ({
       ? computeAutoFontSize()
       : fixedFontMap[config.valueSize] || 56;
 
-  const alignClass = config.align === 'center' ? 'kpi-align-center' : 'kpi-align-left';
+  const alignClass = config.align === 'left' ? 'kpi-align-left' : 'kpi-align-center';
 
   return (
     <div
@@ -123,7 +188,10 @@ export const KpiCardPreview: React.FC<KpiCardPreviewProps> = ({
             {config.title && (
               <div
                 className="kpi-title"
-                style={config.titleColor ? { color: config.titleColor } : undefined}
+                style={{
+                  fontSize: `${titleFontSize}px`,
+                  ...(config.titleColor ? { color: config.titleColor } : {})
+                }}
               >
                 {config.title}
               </div>

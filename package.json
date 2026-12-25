@@ -1,6 +1,6 @@
 {
   "name": "feishu-formula-kpi-plugin",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "private": true,
   "type": "module",
   "output": "dist",

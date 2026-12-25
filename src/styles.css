@@ -31,12 +31,12 @@ body,
   justify-content: stretch;
 }
 
-/* ===== 指标卡主体（对标飞书原生大字指标卡） ===== */
+/* ===== 指标卡主体（极窄留白 + 默认居中 + 最大化自适应大字） ===== */
 .kpi-stage {
   flex: 1;
   width: 100%;
   height: 100%;
-  padding: 12px 18px;
+  padding: 0 4px 2px;
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -46,7 +46,7 @@ body,
 
 /* 隐藏标题与明细时完全零多余占位 */
 .kpi-stage.kpi-pure-mode {
-  padding: 4px 12px;
+  padding: 0 4px;
 }
 
 .kpi-pure-mode .kpi-card-inner {
@@ -67,20 +67,20 @@ body,
   width: 100%;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 2px;
 }
 
 .kpi-header {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
   max-width: 100%;
 }
 
 .kpi-title {
   font-size: 16px;
   font-weight: 500;
-  line-height: 22px;
+  line-height: 1.2;
   color: var(--semi-color-text-1, #646a73);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -89,7 +89,7 @@ body,
 
 .kpi-subtitle {
   font-size: 12px;
-  line-height: 18px;
+  line-height: 1.25;
   color: var(--semi-color-text-2, #8f959e);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -99,15 +99,20 @@ body,
 .kpi-body {
   display: flex;
   align-items: center;
+  justify-content: center;
   max-width: 100%;
+}
+
+.kpi-align-left .kpi-body {
+  justify-content: flex-start;
 }
 
 .kpi-value-row {
   display: inline-flex;
   align-items: baseline;
   font-weight: 700;
-  letter-spacing: -0.025em;
-  line-height: 1.08;
+  letter-spacing: -0.03em;
+  line-height: 0.92;
   font-variant-numeric: tabular-nums;
   max-width: 100%;
   overflow: hidden;
@@ -120,13 +125,13 @@ body,
 }
 
 .kpi-prefix {
-  font-size: 0.58em;
-  margin-right: 3px;
+  font-size: 0.54em;
+  margin-right: 2px;
 }
 
 .kpi-suffix {
-  font-size: 0.52em;
-  margin-left: 3px;
+  font-size: 0.54em;
+  margin-left: 2px;
 }
 
 .kpi-loading {
